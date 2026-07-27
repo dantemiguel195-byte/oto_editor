@@ -1,0 +1,1381 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web OTO Editor - UTAU</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        oto: {
+                            bg: '#0f172a',
+                            panel: '#1e293b',
+                            offset: 'rgba(59, 130, 246, 0.4)',     // Blue
+                            overlap: '#22c55e',                    // Green line
+                            preutterance: '#ef4444',               // Red line
+                            consonant: 'rgba(236, 72, 153, 0.4)',  // Pink
+                            cutoff: 'rgba(59, 130, 246, 0.4)'      // Blue
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbars */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        
+        .list-item.selected { background-color: #3b82f6; color: white; }
+        .list-item.active { border-left: 4px solid #60a5fa; background-color: rgba(59,130,246,0.2); }
+        
+        canvas { touch-action: none; cursor: crosshair; }
+        input[type="number"]::-webkit-inner-spin-button, 
+        input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        
+        .panel-border { border-color: #334155; }
+        .light .panel-border { border-color: #e2e8f0; }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 dark:bg-oto-bg dark:text-gray-200 h-screen flex flex-col font-sans overflow-hidden transition-colors duration-200">
+
+    <header class="h-14 bg-white dark:bg-oto-panel border-b panel-border flex items-center justify-between px-4 shrink-0 shadow-sm z-10 overflow-x-auto">
+        <div class="flex items-center gap-2 md:gap-4 shrink-0">
+            <div class="flex items-center gap-2 text-blue-600 dark:text-blue-400 font-bold text-lg mr-2 md:mr-4">
+                <i class="ph-fill ph-waveform"></i> <span class="hidden sm:inline">Web OTO</span>
+            </div>
+            
+            <button id="btn-open" class="btn-toolbar group relative shrink-0">
+                <i class="ph ph-folder-open text-xl"></i>
+                <span class="ml-2 text-sm font-medium hidden sm:inline">Abrir Voicebank</span>
+                <span class="ml-2 text-sm font-medium sm:hidden">Abrir</span>
+            </button>
+            <input type="file" id="fallback-dir-input" webkitdirectory directory multiple class="hidden" />
+
+            <div class="h-6 w-px bg-gray-300 dark:bg-gray-600 mx-1 shrink-0"></div>
+
+            <button id="btn-save" class="btn-icon shrink-0" title="Salvar (Ctrl+S)">
+                <i class="ph ph-floppy-disk"></i>
+            </button>
+            <button id="btn-save-as" class="btn-icon shrink-0" title="Salvar Como...">
+                <i class="ph ph-export"></i>
+            </button>
+            
+            <div class="h-6 w-px bg-gray-300 dark:bg-gray-600 mx-1 shrink-0"></div>
+
+            <button id="btn-undo" class="btn-icon shrink-0" title="Desfazer (Ctrl+Z)">
+                <i class="ph ph-arrow-u-up-left"></i>
+            </button>
+            <button id="btn-redo" class="btn-icon shrink-0" title="Refazer (Ctrl+Y)">
+                <i class="ph ph-arrow-u-up-right"></i>
+            </button>
+        </div>
+
+        <div class="flex items-center gap-2 md:gap-3 shrink-0 ml-4">
+            <span id="unsaved-badge" class="hidden flex items-center gap-1 text-xs font-semibold text-amber-500 bg-amber-500/10 px-2 py-1 rounded-full whitespace-nowrap">
+                <div class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></div> <span class="hidden sm:inline">Alterações Pendentes</span>
+            </span>
+            <button id="btn-stats" class="btn-icon shrink-0" title="Estatísticas">
+                <i class="ph ph-chart-bar"></i>
+            </button>
+            <button id="btn-theme" class="btn-icon shrink-0" title="Alternar Tema">
+                <i class="ph ph-moon"></i>
+            </button>
+        </div>
+    </header>
+
+    <div class="flex flex-col md:flex-row flex-1 overflow-hidden">
+        
+        <!-- Sidebar: File List -->
+        <aside class="w-full md:w-72 h-1/3 md:h-auto border-b md:border-b-0 md:border-r panel-border bg-gray-50 dark:bg-[#151e2e] flex flex-col shrink-0 relative z-0">
+            <div class="p-3 border-b panel-border space-y-2">
+                <div class="relative">
+                    <i class="ph ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                    <input type="text" id="search-input" placeholder="Pesquisar alias (Regex ok)" class="w-full bg-white dark:bg-gray-800 border panel-border rounded text-sm py-1.5 pl-9 pr-3 focus:outline-none focus:border-blue-500 transition-colors">
+                </div>
+                <div class="flex justify-between items-center text-xs text-gray-500 dark:text-gray-400">
+                    <span id="list-stats">0 amostras</span>
+                    <button id="btn-sort" class="hover:text-blue-500"><i class="ph ph-sort-ascending"></i> Ordenar</button>
+                </div>
+            </div>
+            <!-- Virtualized list container -->
+            <div id="item-list" class="flex-1 overflow-y-auto select-none outline-none" tabindex="0">
+                <!-- Items injected via JS -->
+            </div>
+        </aside>
+
+        <!-- Main Editor Area -->
+        <main class="flex flex-col flex-1 relative bg-white dark:bg-oto-panel">
+            
+            <!-- Waveform Area -->
+            <div class="flex-1 relative overflow-hidden flex flex-col">
+                <div class="absolute top-4 left-4 z-10 flex gap-2">
+                    <button id="btn-play" class="bg-blue-600 hover:bg-blue-700 text-white p-2 rounded shadow-lg transition-transform active:scale-95" title="Play (Espaço)">
+                        <i class="ph-fill ph-play"></i>
+                    </button>
+                    <button id="btn-stop" class="bg-gray-700 hover:bg-gray-600 text-white p-2 rounded shadow-lg transition-transform active:scale-95" title="Stop">
+                        <i class="ph-fill ph-stop"></i>
+                    </button>
+                    <button id="btn-zoom-in" class="bg-gray-800/80 hover:bg-gray-700 text-white p-2 rounded backdrop-blur shadow-lg" title="Zoom In">
+                        <i class="ph ph-magnifying-glass-plus"></i>
+                    </button>
+                    <button id="btn-zoom-out" class="bg-gray-800/80 hover:bg-gray-700 text-white p-2 rounded backdrop-blur shadow-lg" title="Zoom Out">
+                        <i class="ph ph-magnifying-glass-minus"></i>
+                    </button>
+                    <div class="w-px bg-gray-400/50 mx-1 my-1"></div>
+                    <button id="btn-spectrogram" class="bg-gray-800/80 hover:bg-gray-700 text-white p-2 rounded backdrop-blur shadow-lg transition-colors" title="Alternar Espectrograma">
+                        <i class="ph ph-wave-sine"></i>
+                    </button>
+                </div>
+
+                <!-- Canvas Wrapper -->
+                <div id="canvas-wrapper" class="flex-1 w-full h-full relative cursor-text">
+                    <canvas id="waveform-canvas" class="w-full h-full absolute inset-0"></canvas>
+                    <div id="loading-overlay" class="hidden absolute inset-0 bg-white/50 dark:bg-black/50 backdrop-blur-sm flex items-center justify-center z-20">
+                        <i class="ph ph-spinner animate-spin text-4xl text-blue-500"></i>
+                    </div>
+                </div>
+
+                <!-- Timeline / Scrollbar visual -->
+                <div class="h-6 bg-gray-200 dark:bg-gray-800 border-t panel-border relative cursor-pointer" id="timeline">
+                    <div id="timeline-thumb" class="absolute h-full bg-blue-500/30 border-x border-blue-500 hover:bg-blue-500/50 transition-colors"></div>
+                </div>
+            </div>
+
+            <div class="flex-col md:flex-row h-auto max-h-[50vh] md:h-64 border-t panel-border bg-gray-50 dark:bg-[#151e2e] flex shrink-0 overflow-y-auto md:overflow-hidden">
+                
+                <!-- Parameters Form -->
+                <div class="flex-1 p-4 flex flex-col gap-4 border-b md:border-b-0 md:border-r panel-border overflow-y-auto">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-black dark:text-gray-300 flex items-center gap-2">
+                        <i class="ph ph-sliders"></i> Parâmetros do OTO
+                    </h3>
+                    <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+                        <div class="col-span-2 md:col-span-3">
+                            <label class="block text-xs font-bold text-black dark:text-gray-300 mb-1">Alias / Nome</label>
+                            <input type="text" id="input-alias" class="param-input w-full text-base font-bold text-black dark:text-blue-400">
+                        </div>
+                        
+                        <div>
+                            <label class="block text-xs font-bold text-black dark:text-blue-400 mb-1">Offset (Esquerda)</label>
+                            <input type="number" id="input-offset" step="0.1" class="param-input w-full border-blue-500/30 focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-black dark:text-green-400 mb-1">Overlap (Verde)</label>
+                            <input type="number" id="input-overlap" step="0.1" class="param-input w-full border-green-500/30 focus:border-green-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-black dark:text-red-400 mb-1">Preutterance (Vermelho)</label>
+                            <input type="number" id="input-preutterance" step="0.1" class="param-input w-full border-red-500/30 focus:border-red-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-black dark:text-pink-400 mb-1">Consonant (Rosa)</label>
+                            <input type="number" id="input-consonant" step="0.1" class="param-input w-full border-pink-500/30 focus:border-pink-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-black dark:text-blue-300 mb-1">Cutoff / Blank (Direita)</label>
+                            <input type="number" id="input-cutoff" step="0.1" class="param-input w-full border-blue-400/30 focus:border-blue-400">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Batch / Regex Tools -->
+                <div class="w-full md:w-80 p-4 flex flex-col gap-4 md:overflow-y-auto">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-black dark:text-gray-300 flex items-center gap-2">
+                        <i class="ph ph-magic-wand"></i> Processamento em Lote
+                    </h3>
+                    
+                    <!-- Tabs -->
+                    <div class="flex gap-2 text-sm border-b panel-border pb-2">
+                        <button class="font-bold text-blue-600 dark:text-blue-400 border-b-2 border-blue-600 dark:border-blue-400 px-1">Prefix/Suffix</button>
+                        <button class="font-bold text-black dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 px-1" onclick="alert('Funcionalidade Regex avançada em breve!')">Substituir</button>
+                    </div>
+
+                    <div class="space-y-3">
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="block text-xs font-bold text-black dark:text-gray-300 mb-1">Prefixo</label>
+                                <input type="text" id="batch-prefix" class="param-input w-full text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-black dark:text-gray-300 mb-1">Sufixo</label>
+                                <input type="text" id="batch-suffix" class="param-input w-full text-sm">
+                            </div>
+                        </div>
+
+                        <div class="space-y-2">
+                            <label class="block text-xs font-bold text-black dark:text-gray-300 mb-1">Aplicar em:</label>
+                            <select id="batch-target" class="param-input w-full text-sm bg-white dark:bg-gray-800">
+                                <option value="selected">Itens Selecionados</option>
+                                <option value="all">Todos os Itens</option>
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2 pt-2">
+                            <button id="btn-apply-affix" class="bg-blue-600 hover:bg-blue-700 text-white text-xs py-2 rounded transition-colors font-bold shadow">
+                                Adicionar
+                            </button>
+                            <button id="btn-remove-affix" class="bg-red-600 hover:bg-red-700 text-white text-xs py-2 rounded transition-colors font-bold shadow">
+                                Remover
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <style>
+        .btn-toolbar {
+            @apply flex items-center px-3 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-700 dark:text-gray-300;
+        }
+        .btn-icon {
+            @apply p-2 rounded text-xl text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-blue-500 transition-colors;
+        }
+        .param-input {
+            @apply bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500 transition-shadow text-black dark:text-gray-100 font-bold;
+        }
+    </style>
+
+    <script>
+        // --- Core Application State ---
+        const AppState = {
+            dirHandle: null,
+            files: new Map(), // name -> File object
+            entries: [], // { id, wav, alias, offset, consonant, cutoff, preutterance, overlap, _htmlElement }
+            filteredEntries: [],
+            selectedIds: new Set(),
+            activeId: null,
+            
+            history: [],
+            historyIndex: -1,
+            hasUnsavedChanges: false,
+            
+            audioCtx: null,
+            audioBuffer: null,
+            sourceNode: null,
+            isPlaying: false,
+            playbackStartTime: 0,
+            playbackStartOffset: 0,
+            
+            view: {
+                zoom: 1,      // 1 = fit exact. > 1 = zoomed in
+                scrollX: 0,   // scroll position in ms
+                canvasWidth: 0,
+                duration: 0,   // max duration in ms of current active file
+                peaks: null,   // cached waveform peaks for fast rendering
+                showSpectrogram: false,
+                spectrogramCanvas: null
+            },
+            
+            theme: 'dark'
+        };
+
+        // DOM Elements
+        const DOM = {
+            listContainer: document.getElementById('item-list'),
+            searchInput: document.getElementById('search-input'),
+            statsLabel: document.getElementById('list-stats'),
+            canvas: document.getElementById('waveform-canvas'),
+            canvasWrapper: document.getElementById('canvas-wrapper'),
+            loading: document.getElementById('loading-overlay'),
+            timeline: document.getElementById('timeline'),
+            timelineThumb: document.getElementById('timeline-thumb'),
+            
+            inputs: {
+                alias: document.getElementById('input-alias'),
+                offset: document.getElementById('input-offset'),
+                overlap: document.getElementById('input-overlap'),
+                preutterance: document.getElementById('input-preutterance'),
+                consonant: document.getElementById('input-consonant'),
+                cutoff: document.getElementById('input-cutoff'),
+            }
+        };
+
+        const ctx = DOM.canvas.getContext('2d', { alpha: false });
+        let animationFrameId = null;
+
+        // Init Audio Context lazily
+        function getAudioContext() {
+            if (!AppState.audioCtx) {
+                AppState.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (AppState.audioCtx.state === 'suspended') {
+                AppState.audioCtx.resume();
+            }
+            return AppState.audioCtx;
+        }
+
+        // --- STREAMING_CHUNK:History & Undo System ---
+        function pushHistory() {
+            // Clone entries. Optimization: only clone properties, not HTML elements
+            const snapshot = AppState.entries.map(e => ({
+                id: e.id, wav: e.wav, alias: e.alias, 
+                offset: e.offset, consonant: e.consonant, cutoff: e.cutoff, 
+                preutterance: e.preutterance, overlap: e.overlap
+            }));
+            
+            AppState.history = AppState.history.slice(0, AppState.historyIndex + 1);
+            AppState.history.push(snapshot);
+            AppState.historyIndex++;
+            setUnsavedChanges(true);
+        }
+
+        function undo() {
+            if (AppState.historyIndex > 0) {
+                AppState.historyIndex--;
+                restoreSnapshot(AppState.history[AppState.historyIndex]);
+            }
+        }
+
+        function redo() {
+            if (AppState.historyIndex < AppState.history.length - 1) {
+                AppState.historyIndex++;
+                restoreSnapshot(AppState.history[AppState.historyIndex]);
+            }
+        }
+
+        function restoreSnapshot(snapshot) {
+            // Reapply state
+            snapshot.forEach(snapItem => {
+                const target = AppState.entries.find(e => e.id === snapItem.id);
+                if (target) {
+                    Object.assign(target, snapItem);
+                    // Update list text if alias changed
+                    if (target._htmlElement) {
+                        target._htmlElement.textContent = target.alias;
+                    }
+                }
+            });
+            updatePropertiesPanel();
+            drawWaveform();
+        }
+
+        function setUnsavedChanges(val) {
+            AppState.hasUnsavedChanges = val;
+            const badge = document.getElementById('unsaved-badge');
+            if (val) badge.classList.remove('hidden');
+            else badge.classList.add('hidden');
+        }
+
+        // --- STREAMING_CHUNK:File System & Parser ---
+        
+        async function handleOpen() {
+            try {
+                // Try File System Access API
+                if (window.showDirectoryPicker) {
+                    const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+                    await loadDirectory(dirHandle);
+                } else {
+                    document.getElementById('fallback-dir-input').click();
+                }
+            } catch (err) {
+                console.error("Cancelado ou erro:", err);
+            }
+        }
+
+        document.getElementById('fallback-dir-input').addEventListener('change', async (e) => {
+            const files = Array.from(e.target.files);
+            if(files.length > 0) await loadFilesArray(files);
+        });
+
+        async function loadDirectory(dirHandle) {
+            AppState.dirHandle = dirHandle;
+            const filesArray = [];
+            for await (const entry of dirHandle.values()) {
+                if (entry.kind === 'file') {
+                    filesArray.push(await entry.getFile());
+                }
+            }
+            await loadFilesArray(filesArray);
+        }
+
+        async function loadFilesArray(files) {
+            showLoading(true);
+            AppState.files.clear();
+            AppState.entries = [];
+            AppState.selectedIds.clear();
+            AppState.activeId = null;
+            AppState.history = [];
+            AppState.historyIndex = -1;
+            setUnsavedChanges(false);
+
+            let otoFile = null;
+
+            for (const file of files) {
+                if (file.name.toLowerCase().endsWith('.wav')) {
+                    AppState.files.set(file.name, file);
+                } else if (file.name.toLowerCase() === 'oto.ini') {
+                    otoFile = file;
+                }
+            }
+
+            if (otoFile) {
+                // Read as ArrayBuffer instead of text to control decoding
+                const buffer = await otoFile.arrayBuffer();
+                let text = '';
+                try {
+                    // Try to decode as Shift-JIS first, as it's the UTAU standard
+                    const decoder = new TextDecoder('shift-jis', { fatal: true });
+                    text = decoder.decode(buffer);
+                } catch (e) {
+                    // Fallback to UTF-8 if Shift-JIS decoding fails (e.g. valid UTF-8 voicebanks)
+                    console.log("Fallback to UTF-8 decoding");
+                    const utf8Decoder = new TextDecoder('utf-8');
+                    text = utf8Decoder.decode(buffer);
+                }
+                parseOtoIni(text);
+            } else {
+                // Generate default OTO
+                generateDefaultOto();
+            }
+
+            // Clean up entries that don't have WAV files
+            AppState.entries = AppState.entries.filter(e => AppState.files.has(e.wav));
+
+            // Generate UUIDs
+            AppState.entries.forEach((e, i) => e.id = 'e_' + i);
+
+            pushHistory(); // Initial state
+            setUnsavedChanges(false); // Reset unsaved after initial push
+            
+            renderList();
+            showLoading(false);
+            
+            if (AppState.entries.length > 0) {
+                selectItem(AppState.entries[0].id, false);
+            }
+        }
+
+        function parseOtoIni(text) {
+            const lines = text.split(/\r?\n/);
+            for (const line of lines) {
+                if (!line.trim() || line.startsWith('#')) continue;
+                // Format: file.wav=alias,offset,consonant,cutoff,preutterance,overlap
+                const eqIdx = line.indexOf('=');
+                if (eqIdx === -1) continue;
+                
+                const wav = line.substring(0, eqIdx).trim();
+                const paramsStr = line.substring(eqIdx + 1);
+                const params = paramsStr.split(',');
+                
+                AppState.entries.push({
+                    wav: wav,
+                    alias: params[0] !== undefined ? params[0].trim() : wav.replace('.wav', ''),
+                    offset: parseFloat(params[1]) || 0,
+                    consonant: parseFloat(params[2]) || 0,
+                    cutoff: parseFloat(params[3]) || 0,
+                    preutterance: parseFloat(params[4]) || 0,
+                    overlap: parseFloat(params[5]) || 0
+                });
+            }
+        }
+
+        function generateDefaultOto() {
+            for (const [name, file] of AppState.files.entries()) {
+                AppState.entries.push({
+                    wav: name,
+                    alias: name.replace('.wav', ''),
+                    offset: 0, consonant: 0, cutoff: 0, preutterance: 0, overlap: 0
+                });
+            }
+        }
+
+        function generateOtoText() {
+            let out = "";
+            for (const e of AppState.entries) {
+                out += `${e.wav}=${e.alias},${e.offset},${e.consonant},${e.cutoff},${e.preutterance},${e.overlap}\n`;
+            }
+            return out;
+        }
+
+        async function saveOto() {
+            const text = generateOtoText();
+            // Encode back to Shift-JIS to maintain compatibility with original UTAU
+            // Note: Native TextEncoder only supports UTF-8. 
+            // We'll export as UTF-8 but add a BOM so modern editors recognize it.
+            // Ideally, for strict older UTAU versions, we'd need a library like iconv-lite to encode to Shift-JIS,
+            // but for a pure client-side solution without external deps, UTF-8 with BOM is the safest cross-platform choice today.
+            const utf8BOM = new Uint8Array([0xEF, 0xBB, 0xBF]);
+            const textEncoder = new TextEncoder();
+            const textArray = textEncoder.encode(text);
+            
+            const blob = new Blob([utf8BOM, textArray], { type: 'text/plain;charset=utf-8' });
+            
+            if (window.showSaveFilePicker) {
+                try {
+                    const handle = await window.showSaveFilePicker({
+                        suggestedName: 'oto.ini',
+                        types: [{ description: 'UTAU OTO Configuration', accept: { 'text/plain': ['.ini'] } }]
+                    });
+                    const writable = await handle.createWritable();
+                    await writable.write(blob);
+                    await writable.close();
+                    setUnsavedChanges(false);
+                    return;
+                } catch (e) {
+                    // Fallthrough to manual download if cancelled or error
+                    if (e.name !== 'AbortError') console.error(e);
+                    return; 
+                }
+            }
+
+            // Fallback
+            downloadBlob(blob, 'oto.ini');
+            setUnsavedChanges(false);
+        }
+
+        function downloadBlob(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        // --- STREAMING_CHUNK:Sidebar List & Virtual DOM Simulation ---
+
+        function renderList() {
+            const filter = DOM.searchInput.value.toLowerCase();
+            let isRegex = false;
+            let regex = null;
+            try {
+                if (filter.startsWith('/') && filter.endsWith('/')) {
+                    regex = new RegExp(filter.slice(1, -1), 'i');
+                    isRegex = true;
+                }
+            } catch(e) {}
+
+            AppState.filteredEntries = AppState.entries.filter(e => {
+                if (!filter) return true;
+                if (isRegex) return regex.test(e.alias);
+                return e.alias.toLowerCase().includes(filter);
+            });
+
+            DOM.statsLabel.textContent = `${AppState.filteredEntries.length} amostras`;
+
+            // Efficiently rebuild list DOM
+            const frag = document.createDocumentFragment();
+            DOM.listContainer.innerHTML = '';
+            
+            AppState.filteredEntries.forEach(entry => {
+                const div = document.createElement('div');
+                div.className = 'list-item p-2 text-sm cursor-pointer border-b panel-border truncate hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors';
+                div.textContent = entry.alias || entry.wav;
+                div.dataset.id = entry.id;
+                entry._htmlElement = div; // Map for quick updates
+                frag.appendChild(div);
+            });
+
+            DOM.listContainer.appendChild(frag);
+            updateListSelectionVisuals();
+        }
+
+        DOM.listContainer.addEventListener('click', (e) => {
+            const item = e.target.closest('.list-item');
+            if (!item) return;
+            const id = item.dataset.id;
+            
+            if (e.shiftKey && AppState.activeId) {
+                // Range select
+                const activeIdx = AppState.filteredEntries.findIndex(x => x.id === AppState.activeId);
+                const targetIdx = AppState.filteredEntries.findIndex(x => x.id === id);
+                const min = Math.min(activeIdx, targetIdx);
+                const max = Math.max(activeIdx, targetIdx);
+                for(let i=min; i<=max; i++) {
+                    AppState.selectedIds.add(AppState.filteredEntries[i].id);
+                }
+            } else if (e.ctrlKey || e.metaKey) {
+                if (AppState.selectedIds.has(id)) AppState.selectedIds.delete(id);
+                else AppState.selectedIds.add(id);
+                AppState.activeId = id; // Last clicked is active
+            } else {
+                AppState.selectedIds.clear();
+                AppState.selectedIds.add(id);
+                AppState.activeId = id;
+            }
+            
+            updateListSelectionVisuals();
+            loadActiveAudio();
+        });
+
+        function selectItem(id, multi = false) {
+            if (!multi) AppState.selectedIds.clear();
+            AppState.selectedIds.add(id);
+            AppState.activeId = id;
+            updateListSelectionVisuals();
+            loadActiveAudio();
+            
+            // Scroll into view
+            const entry = AppState.entries.find(e => e.id === id);
+            if (entry && entry._htmlElement) {
+                entry._htmlElement.scrollIntoView({ block: 'nearest' });
+            }
+        }
+
+        function updateListSelectionVisuals() {
+            AppState.entries.forEach(e => {
+                if (!e._htmlElement) return;
+                const isSel = AppState.selectedIds.has(e.id);
+                const isActive = AppState.activeId === e.id;
+                
+                e._htmlElement.classList.toggle('selected', isSel && !isActive);
+                e._htmlElement.classList.toggle('active', isActive);
+                e._htmlElement.classList.toggle('text-white', isSel || isActive);
+                e._htmlElement.classList.toggle('dark:text-white', isSel || isActive);
+            });
+            updatePropertiesPanel();
+        }
+
+        DOM.searchInput.addEventListener('input', () => {
+            renderList();
+        });
+
+        // --- STREAMING_CHUNK:Properties Panel Logic ---
+
+        function getActiveEntry() {
+            if (!AppState.activeId) return null;
+            return AppState.entries.find(e => e.id === AppState.activeId);
+        }
+
+        function updatePropertiesPanel() {
+            const entry = getActiveEntry();
+            if (!entry) {
+                Object.values(DOM.inputs).forEach(input => { input.value = ''; input.disabled = true; });
+                return;
+            }
+            
+            Object.values(DOM.inputs).forEach(input => input.disabled = false);
+            DOM.inputs.alias.value = entry.alias;
+            DOM.inputs.offset.value = entry.offset;
+            DOM.inputs.overlap.value = entry.overlap;
+            DOM.inputs.preutterance.value = entry.preutterance;
+            DOM.inputs.consonant.value = entry.consonant;
+            DOM.inputs.cutoff.value = entry.cutoff;
+        }
+
+        // Bind inputs to state
+        ['alias', 'offset', 'overlap', 'preutterance', 'consonant', 'cutoff'].forEach(prop => {
+            const el = DOM.inputs[prop];
+            el.addEventListener('change', () => {
+                const entry = getActiveEntry();
+                if (!entry) return;
+                
+                let val = el.value;
+                if (prop !== 'alias') val = parseFloat(val) || 0;
+                
+                if (entry[prop] !== val) {
+                    entry[prop] = val;
+                    if (prop === 'alias' && entry._htmlElement) {
+                        entry._htmlElement.textContent = val;
+                    }
+                    pushHistory();
+                    drawWaveform();
+                }
+            });
+        });
+
+        // --- STREAMING_CHUNK:Audio Decoding & Waveform Rendering ---
+        
+        function showLoading(show) {
+            if (show) DOM.loading.classList.remove('hidden');
+            else DOM.loading.classList.add('hidden');
+        }
+
+        async function loadActiveAudio() {
+            stopPlayback();
+            const entry = getActiveEntry();
+            if (!entry) {
+                clearCanvas();
+                return;
+            }
+
+            const file = AppState.files.get(entry.wav);
+            if (!file) {
+                console.error("Arquivo não encontrado:", entry.wav);
+                return;
+            }
+
+            showLoading(true);
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const ctx = getAudioContext();
+                const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+                
+                AppState.audioBuffer = audioBuffer;
+                AppState.view.duration = audioBuffer.duration * 1000; // ms
+                AppState.view.zoom = 1;
+                AppState.view.scrollX = 0;
+                AppState.view.spectrogramCanvas = null;
+                
+                extractPeaks(audioBuffer);
+                updateTimelineView();
+                drawWaveform();
+                
+                // Gera o espectrograma assincronamente sem travar a UI
+                setTimeout(() => generateSpectrogram(audioBuffer), 10);
+            } catch (err) {
+                console.error("Erro ao decodificar áudio", err);
+                clearCanvas();
+            } finally {
+                showLoading(false);
+            }
+        }
+
+        function extractPeaks(buffer) {
+            // Highly optimized peak extraction for Canvas
+            const data = buffer.getChannelData(0); // Only channel 0 for visualization
+            const step = Math.ceil(data.length / 4000); // Max 4000 points to draw
+            const peaks = [];
+            for (let i = 0; i < data.length; i += step) {
+                let min = 1.0;
+                let max = -1.0;
+                for (let j = 0; j < step && i + j < data.length; j++) {
+                    const val = data[i + j];
+                    if (val < min) min = val;
+                    if (val > max) max = val;
+                }
+                peaks.push({ min, max });
+            }
+            AppState.view.peaks = peaks;
+        }
+
+        // --- STREAMING_CHUNK:Spectrogram Generation ---
+        function computeFFT(real, imag) {
+            const n = real.length;
+            let j = 0;
+            for (let i = 0; i < n - 1; i++) {
+                if (i < j) {
+                    let tr = real[i], ti = imag[i];
+                    real[i] = real[j]; imag[i] = imag[j];
+                    real[j] = tr; imag[j] = ti;
+                }
+                let k = n >> 1;
+                while (k <= j) { j -= k; k >>= 1; }
+                j += k;
+            }
+            for (let l = 2; l <= n; l <<= 1) {
+                const half = l >> 1;
+                const theta = -2 * Math.PI / l;
+                const wr = Math.cos(theta), wi = Math.sin(theta);
+                for (let i = 0; i < n; i += l) {
+                    let u_r = 1, u_i = 0;
+                    for (let j = 0; j < half; j++) {
+                        const idx = i + j, idx2 = idx + half;
+                        const t_r = u_r * real[idx2] - u_i * imag[idx2];
+                        const t_i = u_r * imag[idx2] + u_i * real[idx2];
+                        real[idx2] = real[idx] - t_r;
+                        imag[idx2] = imag[idx] - t_i;
+                        real[idx] += t_r;
+                        imag[idx] += t_i;
+                        const w_r = u_r * wr - u_i * wi;
+                        u_i = u_r * wi + u_i * wr;
+                        u_r = w_r;
+                    }
+                }
+            }
+        }
+
+        function generateSpectrogram(buffer) {
+            const width = Math.min(1024, Math.floor(buffer.length / 128));
+            const height = 256;
+            const fftSize = 512; 
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const octx = canvas.getContext('2d', {alpha: false});
+            
+            octx.fillStyle = AppState.theme === 'dark' ? '#0f172a' : '#f3f4f6';
+            octx.fillRect(0, 0, width, height);
+            
+            const data = buffer.getChannelData(0);
+            const hopSize = Math.floor(data.length / width);
+            
+            const real = new Float32Array(fftSize);
+            const imag = new Float32Array(fftSize);
+            const windowArray = new Float32Array(fftSize);
+            for(let i=0; i<fftSize; i++) windowArray[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / (fftSize - 1)));
+
+            const imgData = octx.createImageData(width, height);
+            const pixels = imgData.data;
+
+            for (let x = 0; x < width; x++) {
+                const offset = x * hopSize;
+                real.fill(0); imag.fill(0);
+                for (let i = 0; i < fftSize; i++) {
+                    if (offset + i < data.length) {
+                        real[i] = data[offset + i] * windowArray[i];
+                    }
+                }
+                
+                computeFFT(real, imag);
+                
+                for (let y = 0; y < height; y++) {
+                    const bin = Math.floor((y / height) * (fftSize / 2));
+                    const mag = Math.sqrt(real[bin]*real[bin] + imag[bin]*imag[bin]);
+                    const intensity = Math.min(255, Math.max(0, 30 * Math.log10(mag + 1e-6) + 120));
+                    
+                    const py = height - 1 - y;
+                    const pIdx = (py * width + x) * 4;
+                    
+                    if (AppState.theme === 'dark') {
+                        pixels[pIdx] = intensity * 0.2;   
+                        pixels[pIdx+1] = intensity * 0.6; 
+                        pixels[pIdx+2] = intensity;       
+                        pixels[pIdx+3] = 255;
+                    } else {
+                        pixels[pIdx] = 255 - (intensity * 0.8);
+                        pixels[pIdx+1] = 255 - (intensity * 0.4);
+                        pixels[pIdx+2] = 255;
+                        pixels[pIdx+3] = 255;
+                    }
+                }
+            }
+            octx.putImageData(imgData, 0, 0);
+            AppState.view.spectrogramCanvas = canvas;
+            if (AppState.view.showSpectrogram) drawWaveform();
+        }
+
+        function clearCanvas() {
+            const w = DOM.canvas.width;
+            const h = DOM.canvas.height;
+            ctx.clearRect(0, 0, w, h);
+            if (AppState.theme === 'dark') {
+                ctx.fillStyle = '#0f172a';
+            } else {
+                ctx.fillStyle = '#f3f4f6';
+            }
+            ctx.fillRect(0, 0, w, h);
+        }
+
+        function resizeCanvas() {
+            const rect = DOM.canvasWrapper.getBoundingClientRect();
+            DOM.canvas.width = rect.width;
+            DOM.canvas.height = rect.height;
+            AppState.view.canvasWidth = rect.width;
+            if (AppState.activeId) drawWaveform();
+        }
+        window.addEventListener('resize', resizeCanvas);
+        // Initial setup timeout
+        setTimeout(resizeCanvas, 100);
+
+        function drawWaveform() {
+            if (!AppState.audioBuffer || !AppState.view.peaks) return;
+            const entry = getActiveEntry();
+            if (!entry) return;
+
+            const w = DOM.canvas.width;
+            const h = DOM.canvas.height;
+            const halfH = h / 2;
+            
+            clearCanvas();
+
+            // Calculate visible time range based on zoom and scroll
+            const visibleDuration = AppState.view.duration / AppState.view.zoom;
+            const viewStartMs = AppState.view.scrollX;
+            const viewEndMs = viewStartMs + visibleDuration;
+
+            // Helper to convert MS to absolute Canvas X
+            const msToX = (ms) => ((ms - viewStartMs) / visibleDuration) * w;
+            const xToMs = (x) => (x / w) * visibleDuration + viewStartMs;
+            
+            // Draw Spectrogram Se ativo
+            if (AppState.view.showSpectrogram && AppState.view.spectrogramCanvas) {
+                const specCanvas = AppState.view.spectrogramCanvas;
+                const totalDuration = AppState.view.duration;
+                
+                const sx = (viewStartMs / totalDuration) * specCanvas.width;
+                const sWidth = (visibleDuration / totalDuration) * specCanvas.width;
+                
+                ctx.drawImage(specCanvas, sx, 0, sWidth, specCanvas.height, 0, 0, w, h);
+            }
+
+            // Draw Peaks
+            ctx.fillStyle = AppState.view.showSpectrogram 
+                ? (AppState.theme === 'dark' ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.3)')
+                : (AppState.theme === 'dark' ? '#475569' : '#9ca3af');
+            const peaks = AppState.view.peaks;
+            const totalPeaks = peaks.length;
+            
+            // We only need to draw peaks that are visible
+            const startIndex = Math.max(0, Math.floor((viewStartMs / AppState.view.duration) * totalPeaks));
+            const endIndex = Math.min(totalPeaks, Math.ceil((viewEndMs / AppState.view.duration) * totalPeaks));
+            
+            const peakWidth = w / (endIndex - startIndex);
+
+            ctx.beginPath();
+            for (let i = startIndex; i < endIndex; i++) {
+                const x = (i - startIndex) * peakWidth;
+                const peak = peaks[i];
+                const y1 = halfH + (peak.min * halfH * 0.9);
+                const y2 = halfH + (peak.max * halfH * 0.9);
+                ctx.rect(x, y1, peakWidth || 1, y2 - y1);
+            }
+            ctx.fill();
+
+            // --- Draw OTO Regions and Lines ---
+            // OTO Logic absolute positions:
+            const offX = msToX(entry.offset);
+            const consX = msToX(entry.offset + entry.consonant);
+            const preX = msToX(entry.offset + entry.preutterance);
+            const ovlX = msToX(entry.offset + entry.overlap);
+            
+            let cutPos = entry.cutoff >= 0 ? AppState.view.duration - entry.cutoff : entry.offset - entry.cutoff;
+            const cutX = msToX(cutPos);
+
+            // 1. Offset zone (Blue Left)
+            if (offX > 0) {
+                ctx.fillStyle = 'rgba(59, 130, 246, 0.2)';
+                ctx.fillRect(0, 0, offX, h);
+            }
+            
+            // 2. Cutoff zone (Blue Right)
+            if (cutX < w) {
+                ctx.fillStyle = 'rgba(59, 130, 246, 0.2)';
+                ctx.fillRect(cutX, 0, w - cutX, h);
+            }
+
+            // 3. Consonant zone (Pink)
+            const consW = consX - offX;
+            if (consW > 0) {
+                ctx.fillStyle = 'rgba(236, 72, 153, 0.2)';
+                ctx.fillRect(offX, 0, consW, h);
+            } else if (consW < 0) {
+                ctx.fillStyle = 'rgba(236, 72, 153, 0.2)';
+                ctx.fillRect(consX, 0, -consW, h);
+            }
+
+            // Lines drawing function
+            const drawLine = (x, color) => {
+                if (x >= 0 && x <= w) {
+                    ctx.beginPath();
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 2;
+                    ctx.moveTo(x, 0);
+                    ctx.lineTo(x, h);
+                    ctx.stroke();
+                }
+            };
+
+            // Offset line (Blue)
+            drawLine(offX, '#3b82f6');
+            // Overlap line (Green)
+            drawLine(ovlX, '#22c55e');
+            // Preutterance line (Red)
+            drawLine(preX, '#ef4444');
+            // Consonant line (Pink edge)
+            drawLine(consX, '#ec4899');
+            // Cutoff line (Blue edge)
+            drawLine(cutX, '#3b82f6');
+
+            // Draw Playback Cursor
+            if (AppState.isPlaying) {
+                const currentCtxTime = getAudioContext().currentTime;
+                const elapsed = (currentCtxTime - AppState.playbackStartTime) * 1000;
+                const currentMs = AppState.playbackStartOffset + elapsed;
+                
+                if (currentMs <= AppState.view.duration) {
+                    const cursorX = msToX(currentMs);
+                    drawLine(cursorX, '#ffffff');
+                } else {
+                    stopPlayback();
+                }
+            }
+
+            // Store mapping for hit detection
+            AppState.view.hitRegions = {
+                offset: offX,
+                overlap: ovlX,
+                preutterance: preX,
+                consonant: consX,
+                cutoff: cutX,
+                msToX,
+                xToMs
+            };
+        }
+
+        function updateTimelineView() {
+            if (!AppState.view.duration) return;
+            const viewRatio = 1 / AppState.view.zoom;
+            const scrollRatio = AppState.view.scrollX / AppState.view.duration;
+            
+            DOM.timelineThumb.style.width = `${viewRatio * 100}%`;
+            DOM.timelineThumb.style.left = `${scrollRatio * 100}%`;
+        }
+
+        // --- STREAMING_CHUNK:Waveform Interaction & Dragging ---
+        let draggingItem = null; // 'offset', 'overlap', 'preutterance', 'consonant', 'cutoff'
+
+        DOM.canvas.addEventListener('mousemove', (e) => {
+            if (!AppState.view.hitRegions || !getActiveEntry()) return;
+            
+            const rect = DOM.canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            
+            if (!draggingItem) {
+                // Hit detection
+                let cursor = 'crosshair';
+                const hit = AppState.view.hitRegions;
+                const tol = 5; // tolerance px
+                
+                if (Math.abs(mouseX - hit.offset) < tol) cursor = 'col-resize';
+                else if (Math.abs(mouseX - hit.overlap) < tol) cursor = 'col-resize';
+                else if (Math.abs(mouseX - hit.preutterance) < tol) cursor = 'col-resize';
+                else if (Math.abs(mouseX - hit.consonant) < tol) cursor = 'col-resize';
+                else if (Math.abs(mouseX - hit.cutoff) < tol) cursor = 'col-resize';
+                
+                DOM.canvas.style.cursor = cursor;
+            } else {
+                // Dragging
+                const newMs = AppState.view.hitRegions.xToMs(mouseX);
+                const entry = getActiveEntry();
+                
+                // Snap rules or bounds can be applied here, for now free move
+                switch (draggingItem) {
+                    case 'offset': entry.offset = newMs; break;
+                    case 'overlap': entry.overlap = newMs - entry.offset; break;
+                    case 'preutterance': entry.preutterance = newMs - entry.offset; break;
+                    case 'consonant': entry.consonant = newMs - entry.offset; break;
+                    case 'cutoff': 
+                        if (entry.cutoff >= 0) entry.cutoff = AppState.view.duration - newMs;
+                        else entry.cutoff = entry.offset - newMs;
+                        break;
+                }
+                
+                updatePropertiesPanel();
+                drawWaveform();
+            }
+        });
+
+        DOM.canvas.addEventListener('mousedown', (e) => {
+            if (!AppState.view.hitRegions) return;
+            const rect = DOM.canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const hit = AppState.view.hitRegions;
+            const tol = 5;
+            
+            // Priority order for overlapping lines: Preutterance > Overlap > Consonant > Cutoff > Offset
+            if (Math.abs(mouseX - hit.preutterance) < tol) draggingItem = 'preutterance';
+            else if (Math.abs(mouseX - hit.overlap) < tol) draggingItem = 'overlap';
+            else if (Math.abs(mouseX - hit.consonant) < tol) draggingItem = 'consonant';
+            else if (Math.abs(mouseX - hit.cutoff) < tol) draggingItem = 'cutoff';
+            else if (Math.abs(mouseX - hit.offset) < tol) draggingItem = 'offset';
+            else {
+                // Click on empty space - play from here
+                playAudio(hit.xToMs(mouseX));
+            }
+        });
+
+        DOM.canvas.addEventListener('mouseup', () => {
+            if (draggingItem) {
+                pushHistory(); // Commit change
+                draggingItem = null;
+            }
+        });
+
+        DOM.canvas.addEventListener('mouseleave', () => {
+            if (draggingItem) {
+                pushHistory();
+                draggingItem = null;
+            }
+        });
+
+        // Zooming (Wheel)
+        DOM.canvas.addEventListener('wheel', (e) => {
+            if (!AppState.view.duration) return;
+            e.preventDefault();
+            
+            const rect = DOM.canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const msAtCursor = AppState.view.hitRegions.xToMs(mouseX);
+            
+            const zoomFactor = 1.2;
+            if (e.deltaY < 0) { // Zoom in
+                AppState.view.zoom *= zoomFactor;
+            } else { // Zoom out
+                AppState.view.zoom = Math.max(1, AppState.view.zoom / zoomFactor);
+            }
+            
+            // Adjust scroll to keep cursor position fixed
+            const visibleDuration = AppState.view.duration / AppState.view.zoom;
+            const fraction = mouseX / rect.width;
+            
+            AppState.view.scrollX = msAtCursor - (fraction * visibleDuration);
+            AppState.view.scrollX = Math.max(0, Math.min(AppState.view.scrollX, AppState.view.duration - visibleDuration));
+
+            updateTimelineView();
+            drawWaveform();
+        }, { passive: false });
+
+        // Toolbar zoom buttons
+        document.getElementById('btn-zoom-in').addEventListener('click', () => zoomCenter(1.5));
+        document.getElementById('btn-zoom-out').addEventListener('click', () => zoomCenter(1/1.5));
+
+        function zoomCenter(factor) {
+            if (!AppState.view.duration) return;
+            AppState.view.zoom = Math.max(1, AppState.view.zoom * factor);
+            const visibleDuration = AppState.view.duration / AppState.view.zoom;
+            const centerMs = AppState.view.scrollX + (AppState.view.duration / (AppState.view.zoom/factor)) / 2;
+            
+            AppState.view.scrollX = centerMs - (visibleDuration / 2);
+            AppState.view.scrollX = Math.max(0, Math.min(AppState.view.scrollX, AppState.view.duration - visibleDuration));
+            
+            updateTimelineView();
+            drawWaveform();
+        }
+
+        // Timeline scrolling drag
+        let draggingTimeline = false;
+        DOM.timeline.addEventListener('mousedown', (e) => {
+            if(!AppState.view.duration || AppState.view.zoom <= 1) return;
+            draggingTimeline = true;
+            handleTimelineDrag(e);
+        });
+        window.addEventListener('mousemove', (e) => {
+            if (draggingTimeline) handleTimelineDrag(e);
+        });
+        window.addEventListener('mouseup', () => draggingTimeline = false);
+        
+        function handleTimelineDrag(e) {
+            const rect = DOM.timeline.getBoundingClientRect();
+            const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
+            const ratio = x / rect.width;
+            
+            const visibleDuration = AppState.view.duration / AppState.view.zoom;
+            AppState.view.scrollX = (ratio * AppState.view.duration) - (visibleDuration / 2);
+            AppState.view.scrollX = Math.max(0, Math.min(AppState.view.scrollX, AppState.view.duration - visibleDuration));
+            
+            updateTimelineView();
+            drawWaveform();
+        }
+
+        // --- STREAMING_CHUNK:Audio Playback System ---
+        function playAudio(startMs = null) {
+            if (!AppState.audioBuffer) return;
+            stopPlayback();
+
+            const ctx = getAudioContext();
+            AppState.sourceNode = ctx.createBufferSource();
+            AppState.sourceNode.buffer = AppState.audioBuffer;
+            AppState.sourceNode.connect(ctx.destination);
+
+            let offsetSec = 0;
+            const entry = getActiveEntry();
+            
+            if (startMs !== null) {
+                offsetSec = startMs / 1000;
+            } else {
+                offsetSec = entry ? entry.offset / 1000 : 0;
+            }
+            
+            // Handle negative values safely
+            if (offsetSec < 0) offsetSec = 0;
+
+            // Compute End Time for Cutoff
+            let durationSec = undefined;
+            if (entry) {
+                let cutPos = entry.cutoff >= 0 ? AppState.view.duration - entry.cutoff : entry.offset - entry.cutoff;
+                let startPosMs = offsetSec * 1000;
+                if (cutPos > startPosMs) {
+                    durationSec = (cutPos - startPosMs) / 1000;
+                }
+            }
+
+            if (durationSec !== undefined && durationSec > 0) {
+                AppState.sourceNode.start(0, offsetSec, durationSec);
+            } else {
+                AppState.sourceNode.start(0, offsetSec);
+            }
+            
+            AppState.isPlaying = true;
+            AppState.playbackStartTime = ctx.currentTime;
+            AppState.playbackStartOffset = offsetSec * 1000;
+
+            AppState.sourceNode.onended = () => {
+                AppState.isPlaying = false;
+                drawWaveform();
+            };
+
+            requestAnimationFrame(animLoop);
+        }
+
+        function stopPlayback() {
+            if (AppState.sourceNode) {
+                try { AppState.sourceNode.stop(); } catch(e){}
+                AppState.sourceNode = null;
+            }
+            AppState.isPlaying = false;
+            drawWaveform(); // Clear cursor
+        }
+
+        function animLoop() {
+            if (AppState.isPlaying) {
+                drawWaveform();
+                requestAnimationFrame(animLoop);
+            }
+        }
+
+        document.getElementById('btn-play').addEventListener('click', () => playAudio());
+        document.getElementById('btn-stop').addEventListener('click', () => stopPlayback());
+
+        document.getElementById('btn-spectrogram').addEventListener('click', () => {
+            AppState.view.showSpectrogram = !AppState.view.showSpectrogram;
+            const btn = document.getElementById('btn-spectrogram');
+            if (AppState.view.showSpectrogram) {
+                btn.classList.add('bg-blue-600');
+                btn.classList.remove('bg-gray-800/80', 'hover:bg-gray-700');
+            } else {
+                btn.classList.remove('bg-blue-600');
+                btn.classList.add('bg-gray-800/80', 'hover:bg-gray-700');
+            }
+            drawWaveform();
+        });
+
+        // --- STREAMING_CHUNK:Batch Processing Logic ---
+        
+        document.getElementById('btn-apply-affix').addEventListener('click', () => {
+            const prefix = document.getElementById('batch-prefix').value;
+            const suffix = document.getElementById('batch-suffix').value;
+            if (!prefix && !suffix) return;
+            
+            const target = document.getElementById('batch-target').value;
+            const items = target === 'selected' ? 
+                AppState.entries.filter(e => AppState.selectedIds.has(e.id)) : 
+                AppState.entries;
+                
+            items.forEach(e => {
+                e.alias = prefix + e.alias + suffix;
+                if (e._htmlElement) e._htmlElement.textContent = e.alias;
+            });
+            
+            pushHistory();
+            updatePropertiesPanel();
+        });
+
+        document.getElementById('btn-remove-affix').addEventListener('click', () => {
+            const prefix = document.getElementById('batch-prefix').value;
+            const suffix = document.getElementById('batch-suffix').value;
+            if (!prefix && !suffix) return;
+            
+            const target = document.getElementById('batch-target').value;
+            const items = target === 'selected' ? 
+                AppState.entries.filter(e => AppState.selectedIds.has(e.id)) : 
+                AppState.entries;
+                
+            items.forEach(e => {
+                if (prefix && e.alias.startsWith(prefix)) {
+                    e.alias = e.alias.substring(prefix.length);
+                }
+                if (suffix && e.alias.endsWith(suffix)) {
+                    e.alias = e.alias.substring(0, e.alias.length - suffix.length);
+                }
+                if (e._htmlElement) e._htmlElement.textContent = e.alias;
+            });
+            
+            pushHistory();
+            updatePropertiesPanel();
+        });
+
+        // --- STREAMING_CHUNK:Event Listeners & Global Keys ---
+
+        document.getElementById('btn-open').addEventListener('click', handleOpen);
+        document.getElementById('btn-save').addEventListener('click', saveOto);
+        document.getElementById('btn-save-as').addEventListener('click', saveOto); // Same logic for web, opens picker if supported
+        document.getElementById('btn-undo').addEventListener('click', undo);
+        document.getElementById('btn-redo').addEventListener('click', redo);
+        
+        document.getElementById('btn-stats').addEventListener('click', () => {
+            const total = AppState.entries.length;
+            const unique = new Set(AppState.entries.map(e => e.alias)).size;
+            alert(`Voicebank Stats:\nTotal de amostras: ${total}\nAliases Únicos: ${unique}\nDuplicados: ${total - unique}`);
+        });
+
+        document.getElementById('btn-theme').addEventListener('click', () => {
+            const root = document.documentElement;
+            if (root.classList.contains('dark')) {
+                root.classList.remove('dark');
+                AppState.theme = 'light';
+            } else {
+                root.classList.add('dark');
+                AppState.theme = 'dark';
+            }
+            drawWaveform();
+        });
+
+        // Global Keyboard Shortcuts
+        window.addEventListener('keydown', (e) => {
+            // Check if active element is an input to avoid blocking typing
+            if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA') {
+                return;
+            }
+
+            if (e.ctrlKey || e.metaKey) {
+                switch (e.key.toLowerCase()) {
+                    case 's': e.preventDefault(); saveOto(); break;
+                    case 'o': e.preventDefault(); handleOpen(); break;
+                    case 'z': e.preventDefault(); undo(); break;
+                    case 'y': e.preventDefault(); redo(); break;
+                    case 'a': 
+                        e.preventDefault(); 
+                        AppState.entries.forEach(item => AppState.selectedIds.add(item.id));
+                        updateListSelectionVisuals();
+                        break;
+                }
+            } else {
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (AppState.filteredEntries.length > 0) {
+                        const currentIdx = AppState.filteredEntries.findIndex(item => item.id === AppState.activeId);
+                        if (currentIdx >= 0 && currentIdx < AppState.filteredEntries.length - 1) {
+                            selectItem(AppState.filteredEntries[currentIdx + 1].id);
+                        } else if (!AppState.activeId) {
+                            selectItem(AppState.filteredEntries[0].id);
+                        }
+                    }
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (AppState.filteredEntries.length > 0) {
+                        const currentIdx = AppState.filteredEntries.findIndex(item => item.id === AppState.activeId);
+                        if (currentIdx > 0) {
+                            selectItem(AppState.filteredEntries[currentIdx - 1].id);
+                        }
+                    }
+                } else if (e.key === ' ') {
+                    e.preventDefault();
+                    if (AppState.isPlaying) stopPlayback();
+                    else playAudio();
+                } else if (e.key === 'Delete') {
+                    // Quick clear alias or values? For safety, won't delete file, maybe reset OTO
+                    if(AppState.activeId) {
+                        const entry = getActiveEntry();
+                        entry.offset = 0; entry.consonant = 0; entry.cutoff = 0; entry.preutterance = 0; entry.overlap = 0;
+                        pushHistory();
+                        updatePropertiesPanel();
+                        drawWaveform();
+                    }
+                }
+            }
+        });
+
+        // Prevent accidental closing if unsaved
+        window.addEventListener('beforeunload', (e) => {
+            if (AppState.hasUnsavedChanges) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
+
+        // Initial setup
+        setUnsavedChanges(false);
+
+    </script>
+</body>
+</html>
